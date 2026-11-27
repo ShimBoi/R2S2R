@@ -35,6 +35,7 @@ from curriculum.tree import Run, spec_hash
 DEFAULTS = {
     "run_id": None,
     "base_task": "mug_on_cutting_board_task.py",
+    "config": jobs.CONFIG,
     "k": 3,
     "max_depth": 3,
     "train_steps": 25,
@@ -160,7 +161,7 @@ class Orchestrator:
         out = self.run.dir / "levels" / str(level) / "screen"
         ckpt = self.current_ckpt()
         specs = [t["spec_path"] for t in todo]
-        job = jobs.screen(specs, out, ckpt=ckpt, episodes=n)
+        job = jobs.screen(specs, out, ckpt=ckpt, episodes=n, config=self.cfg["config"])
         self.gpu(job, what=f"screening level {level}")
         results = jobs.screen_results(out, specs, episodes=n)
         for t in todo:
@@ -207,7 +208,8 @@ class Orchestrator:
             self.log("train_done", level=level, task=tid, ckpt=res["ckpt"], end_states=res["end_states"])
             return
         out = task_dir / ("train" if not segments else f"train_r{len(segments)}")
-        job = jobs.train(task["spec_path"], out, steps=steps - done, ckpt=ckpt_in, save_every=self.cfg["save_every"])
+        job = jobs.train(task["spec_path"], out, steps=steps - done, ckpt=ckpt_in, save_every=self.cfg["save_every"],
+                         config=self.cfg["config"])
 
         def follow():
             nonlocal logged
@@ -249,7 +251,7 @@ class Orchestrator:
             out = self.run.dir / "tasks" / t["id"] / "eval"
             states = out / "end_states" if t["status"] == "mastered" else None
             job = jobs.evaluate(t["spec_path"], out, ckpt=ckpt, episodes=self.cfg["eval_episodes"],
-                                epochs=self.cfg["eval_epochs"], save_states=states)
+                                epochs=self.cfg["eval_epochs"], save_states=states, config=self.cfg["config"])
             self.gpu(job, task=t["id"], what=f"eval of {t['id']}")
             rate, n = jobs.eval_results(str(out))
             self.log("evaluated", level=level, task=t["id"], rate=rate, n=n)
