@@ -12,8 +12,9 @@ Each level L (tasks at level L start from the nodes at level L - 1; s0 is level 
      tasks/<id>/<id>.json with the node's state dirs as init_states (s0 has none). A spec already proposed
      from the same node is cut as a duplicate.
   2. Screen: every proposed task in one eval run, `screen_episodes` episodes each, with the current LoRA.
-     0 successes: blocked; all: mastered; otherwise trainable.
-  3. Pick: the k trainable tasks whose screened rate is closest to 50% (ties: spec hash); the rest not_picked.
+     Under 5% success: blocked; over 90%: mastered; otherwise trainable.
+  3. Pick: from each start node, the k trainable tasks whose screened rate is closest to 50% (ties: spec hash);
+     the rest not_picked.
   4. Train the picked tasks one after another, each from the LoRA the previous one ended on. Training success
      is read from the run's tensorboard every `poll` seconds and logged as train_step events.
   5. Evaluate every trained and mastered task with the level's final LoRA; mastered tasks save end states.
@@ -167,19 +168,20 @@ class Orchestrator:
         for t in todo:
             k = results[t["id"]]
             self.log("screened", level=level, task=t["id"], successes=k, n=n, ckpt=ckpt)
-            if k == 0:
+            if k / n < 0.05:
                 self.log("blocked", level=level, task=t["id"])
-            elif k == n:
+            elif k / n > 0.9:
                 self.log("mastered", level=level, task=t["id"])
 
     def pick(self, level):
         tasks = self.level_tasks(self.tree(), level)
         if any(t["status"] in ("picked", "not_picked", "training", "trained") for t in tasks):
             return
-        trainable = [t for t in tasks if t["status"] == "screened"]
-        trainable.sort(key=lambda t: (abs(t["screen"]["successes"] / t["screen"]["n"] - 0.5), t["spec_hash"]))
-        for i, t in enumerate(trainable):
-            self.log("picked" if i < self.cfg["k"] else "not_picked", level=level, task=t["id"])
+        for node in sorted({t["start_node"] for t in tasks}):
+            trainable = [t for t in tasks if t["start_node"] == node and t["status"] == "screened"]
+            trainable.sort(key=lambda t: (abs(t["screen"]["successes"] / t["screen"]["n"] - 0.5), t["spec_hash"]))
+            for i, t in enumerate(trainable):
+                self.log("picked" if i < self.cfg["k"] else "not_picked", level=level, task=t["id"])
 
     @staticmethod
     def _checkpoints(task_dir):
