@@ -75,4 +75,5 @@ def command(job, repo=REPO, venv=None, gpus="0,1,2,3"):
 
 def run(job, node, repo=REPO, venv=None, gpus="0,1,2,3", timeout=None):
     """Runs `job` on `node` and returns its exit code."""
-    return subprocess.run(["ssh", node, command(job, repo, venv, gpus)], timeout=timeout).returncode
+    return subprocess.run(["ssh", "-o", "StrictHostKeyChecking=accept-new", node, command(job, repo, venv, gpus)],
+                          timeout=timeout).returncode

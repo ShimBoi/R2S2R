@@ -12,8 +12,9 @@ Each level L (tasks at level L start from the nodes at level L - 1; s0 is level 
      tasks/<id>/<id>.json with the node's state dirs as init_states (s0 has none). A spec already proposed
      from the same node is cut as a duplicate.
   2. Screen: every proposed task in one eval run, `screen_episodes` episodes each, with the current LoRA.
-     0 successes: blocked; all: mastered; otherwise trainable.
-  3. Pick: the k trainable tasks whose screened rate is closest to 50% (ties: spec hash); the rest not_picked.
+     Under 5% success: blocked; over 90%: mastered; otherwise trainable.
+  3. Pick: from each start node, the k trainable tasks whose screened rate is closest to 50% (ties: spec hash);
+     the rest not_picked.
   4. Train the picked tasks one after another, each from the LoRA the previous one ended on. Training success
      is read from the run's tensorboard every `poll` seconds and logged as train_step events.
   5. Evaluate every trained and mastered task with the level's final LoRA; mastered tasks save end states.
@@ -35,6 +36,7 @@ from curriculum.tree import Run, spec_hash
 DEFAULTS = {
     "run_id": None,
     "base_task": "mug_on_cutting_board_task.py",
+    "config": jobs.CONFIG,
     "k": 3,
     "max_depth": 3,
     "train_steps": 25,
@@ -160,25 +162,26 @@ class Orchestrator:
         out = self.run.dir / "levels" / str(level) / "screen"
         ckpt = self.current_ckpt()
         specs = [t["spec_path"] for t in todo]
-        job = jobs.screen(specs, out, ckpt=ckpt, episodes=n)
+        job = jobs.screen(specs, out, ckpt=ckpt, episodes=n, config=self.cfg["config"])
         self.gpu(job, what=f"screening level {level}")
         results = jobs.screen_results(out, specs, episodes=n)
         for t in todo:
             k = results[t["id"]]
             self.log("screened", level=level, task=t["id"], successes=k, n=n, ckpt=ckpt)
-            if k == 0:
+            if k / n < 0.05:
                 self.log("blocked", level=level, task=t["id"])
-            elif k == n:
+            elif k / n > 0.9:
                 self.log("mastered", level=level, task=t["id"])
 
     def pick(self, level):
         tasks = self.level_tasks(self.tree(), level)
         if any(t["status"] in ("picked", "not_picked", "training", "trained") for t in tasks):
             return
-        trainable = [t for t in tasks if t["status"] == "screened"]
-        trainable.sort(key=lambda t: (abs(t["screen"]["successes"] / t["screen"]["n"] - 0.5), t["spec_hash"]))
-        for i, t in enumerate(trainable):
-            self.log("picked" if i < self.cfg["k"] else "not_picked", level=level, task=t["id"])
+        for node in sorted({t["start_node"] for t in tasks}):
+            trainable = [t for t in tasks if t["start_node"] == node and t["status"] == "screened"]
+            trainable.sort(key=lambda t: (abs(t["screen"]["successes"] / t["screen"]["n"] - 0.5), t["spec_hash"]))
+            for i, t in enumerate(trainable):
+                self.log("picked" if i < self.cfg["k"] else "not_picked", level=level, task=t["id"])
 
     @staticmethod
     def _checkpoints(task_dir):
@@ -207,7 +210,8 @@ class Orchestrator:
             self.log("train_done", level=level, task=tid, ckpt=res["ckpt"], end_states=res["end_states"])
             return
         out = task_dir / ("train" if not segments else f"train_r{len(segments)}")
-        job = jobs.train(task["spec_path"], out, steps=steps - done, ckpt=ckpt_in, save_every=self.cfg["save_every"])
+        job = jobs.train(task["spec_path"], out, steps=steps - done, ckpt=ckpt_in, save_every=self.cfg["save_every"],
+                         config=self.cfg["config"])
 
         def follow():
             nonlocal logged
@@ -249,7 +253,7 @@ class Orchestrator:
             out = self.run.dir / "tasks" / t["id"] / "eval"
             states = out / "end_states" if t["status"] == "mastered" else None
             job = jobs.evaluate(t["spec_path"], out, ckpt=ckpt, episodes=self.cfg["eval_episodes"],
-                                epochs=self.cfg["eval_epochs"], save_states=states)
+                                epochs=self.cfg["eval_epochs"], save_states=states, config=self.cfg["config"])
             self.gpu(job, task=t["id"], what=f"eval of {t['id']}")
             rate, n = jobs.eval_results(str(out))
             self.log("evaluated", level=level, task=t["id"], rate=rate, n=n)

@@ -105,7 +105,7 @@
   for (const k of ['status', 'tasks', 'steps', 'nodes', 'events']) dash.loader(k, pick(k));
 
   const STATUS = {
-    trained: ['Trained', 'var(--color-ok)'], training: ['Training', dash.colors[0]], picked: ['Picked', dash.colors[0]],
+    trained: ['Trained', 'var(--color-ok)'], training: ['Training', dash.colors[0]], picked: ['To train', dash.colors[1]],
     mastered: ['Mastered', 'var(--color-ok)'], blocked: ['Blocked', 'var(--color-bad)'], not_picked: ['Not picked', 'var(--cds-chart-muted)'],
     cut: ['Cut', 'var(--cds-chart-muted)'], screened: ['Screened', 'var(--color-fg-muted)'], proposed: ['Proposed', 'var(--color-fg-muted)']
   };
